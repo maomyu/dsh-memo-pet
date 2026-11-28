@@ -1,3 +1,4 @@
+import { GoalsView } from './goals.jsx'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { CopyButton, Icon, LinkText, linkHost, relativeDay } from './shared.jsx'
 
@@ -299,13 +300,16 @@ export function Panel({
   onCopyAll, onClearDone, onReset, search, setSearch, onSettings,
   onSchedule, onRestore, onPurge, onAct,
   alert, onAlertDone, onAlertSnooze, onAlertDismiss,
+  onGoalCheck, onGoalTodo, onGoalStatus, onSetupDone, onSetupDecline, startView, onStartViewUsed, api, onChanged,
 }) {
   const now = data.now ?? Date.now()
   const memos = data.memos ?? []
   const open = memos.filter(memo => !memo.done)
   const done = memos.filter(memo => memo.done)
   const trash = data.trash ?? []
-  const [view, setView] = useState('open')
+  const goals = data.goals ?? []
+  const [view, setView] = useState(() => (startView || (goals.some(g => g.nudge) || (!data.env?.seenAt && !memos.length) ? 'goals' : 'open')))
+  useEffect(() => { if (startView) { setView(startView); onStartViewUsed?.() } }, [startView]) // eslint-disable-line react-hooks/exhaustive-deps
   const pool = view === 'trash' ? trash : view === 'done' ? done : open
   const term = search.trim().toLowerCase()
   const shown = (term
@@ -369,7 +373,7 @@ export function Panel({
         )}
       </div>
 
-      {suggestions.length && !searching ? <Opinion items={suggestions.slice(0, 3)} now={now} /> : null}
+      {suggestions.length && !searching && view !== 'goals' ? <Opinion items={suggestions.slice(0, 3)} now={now} /> : null}
 
       <Composer
         draft={draft}
@@ -398,7 +402,7 @@ export function Panel({
       ) : null}
 
       <div className="mp-views" role="tablist" aria-label="清单视图">
-        {[['open', '待办', open.length], ['done', '完成', done.length], ['trash', '回收站', trash.length]].map(([key, label, count]) => (
+        {[['open', '待办', open.length], ['goals', '目标', goals.length], ['done', '完成', done.length], ['trash', '回收站', trash.length]].map(([key, label, count]) => (
           <button
             key={key}
             type="button"
@@ -407,11 +411,14 @@ export function Panel({
             data-on={view === key}
             onClick={() => setView(key)}
           >
-            {label}<b>{count}</b>
+            {label}<b>{count}</b>{key === 'goals' && goals.some(g => g.nudge) ? <i className="mp-view-dot" aria-label="有目标需要你看一下" /> : null}
           </button>
         ))}
       </div>
 
+      {view === 'goals' ? (
+        <GoalsView data={data} busy={busy} onCheck={onGoalCheck} onTodo={onGoalTodo} onStatus={onGoalStatus} onSetupDone={onSetupDone} onSetupDecline={onSetupDecline} api={api} onChanged={onChanged} />
+      ) : (<>
       <div className="mp-list-head">
         <span>{term ? `搜索「${search.trim()}」` : view === 'trash' ? '回收站 · 保留 7 天' : view === 'done' ? '已完成' : '清单'}</span>
         <span className="mp-list-count">{term ? `${shown.length} 条结果` : `${pool.length} 条`}</span>
@@ -451,6 +458,8 @@ export function Panel({
         ))}
       </ul>
 
+      </>)}
+
       <footer className="mp-foot">
         <div className="mp-foot-left">
           <button type="button" className="mp-text-btn" onClick={onCopyAll}>
@@ -480,8 +489,22 @@ export function Panel({
 
 export function Peek({
   line, side, onEnter, onLeave, onOpen, count,
-  alert, onAlertDone, onAlertSnooze, onAlertDismiss,
+  alert, onAlertDone, onAlertSnooze, onAlertDismiss, moment, onMomentLater,
 }) {
+  if (moment && !alert) {
+    const label = { morning: '今天的建议', evening: '今天做了吗', weekly: '这周复盘', nudge: '该推一把了' }[moment.kind] ?? '目标'
+    return (
+      <div className="mp-peek mp-peek-goal" data-side={side} onPointerEnter={onEnter}>
+        <span className="mp-peek-label">{label}</span>
+        <p className="mp-peek-line">{moment.line}</p>
+        <div className="mp-peek-foot">
+          <button type="button" className="mp-peek-do" onClick={onOpen}>{moment.kind === 'evening' ? '去勾选' : '看一眼'}</button>
+          <button type="button" className="mp-peek-snooze" onClick={onMomentLater}>{moment.kind === 'nudge' ? '先放一放' : '稍后'}</button>
+        </div>
+        <span className="mp-peek-tail" aria-hidden="true" />
+      </div>
+    )
+  }
   if (alert) {
     return (
       <div className="mp-peek mp-peek-alert" data-side={side} onPointerEnter={onEnter} onPointerLeave={() => {}}>

@@ -6,7 +6,7 @@ import { createMock } from './mock.js'
 const params = new URLSearchParams(location.search)
 const mode = params.get('mode') ?? 'open'
 
-const mock = createMock({ empty: mode === 'empty', alert: mode === 'alert' })
+const mock = createMock({ empty: mode === 'empty', alert: mode === 'alert', goals: mode === 'goals' || mode === 'setup' || mode === 'nudge', setup: mode === 'setup', nudge: mode === 'nudge' })
 let Overlay = null
 
 const opened = []
@@ -100,11 +100,18 @@ if (mode === 'alert') {
   await wait(900)
   document.querySelector('.mp-peek')?.setAttribute('data-alert-probe', '1')
 }
-if (mode === 'done') {
+if (mode === 'goals' || mode === 'setup') {
   await wait(360)
   document.querySelector('.mp-grab')?.click()
   await wait(500)
   document.querySelectorAll('.mp-views button')[1]?.click()
+  await wait(400)
+}
+if (mode === 'done') {
+  await wait(360)
+  document.querySelector('.mp-grab')?.click()
+  await wait(500)
+  document.querySelectorAll('.mp-views button')[2]?.click()
   await wait(300)
 }
 if (mode === 'trash') {
@@ -114,7 +121,7 @@ if (mode === 'trash') {
   const first = document.querySelector('.mp-row .mp-icon-danger')
   first?.click()
   await wait(300)
-  document.querySelectorAll('.mp-views button')[2]?.click()
+  document.querySelectorAll('.mp-views button')[3]?.click()
   await wait(300)
 }
 if (mode === 'link') {

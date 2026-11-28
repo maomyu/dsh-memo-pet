@@ -65,6 +65,8 @@ function Stage({ request, ctx }) {
   const [toast, setToast] = useState(null)
   const [settings, setSettings] = useState(false)
   const [alert, setAlert] = useState(null)
+  const [moment, setMoment] = useState(null)
+  const [startView, setStartView] = useState('')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [size, setSize] = useState(PANEL_FALLBACK)
@@ -135,7 +137,16 @@ function Stage({ request, ctx }) {
     const check = async () => {
       try {
         const result = await request({ op: 'alerts' })
-        if (!alive || !result?.alert) return
+        if (!alive) return
+        if (result?.moment) {
+          // 推动者: morning suggestions, the evening checklist, the Sunday review, or a nudge.
+          if (result.goals) setData(current => current ? { ...current, goals: result.goals } : current)
+          setMoment(result.moment)
+          setSay(String(result.moment.line).slice(0, 1400))
+          rig.pulse(result.moment.kind === 'nudge' ? 'urgent' : 'happy', result.moment.kind === 'nudge' ? 6000 : 1400)
+          if (!openRef.current) setPeek(true)
+        }
+        if (!result?.alert) return
         setAlert(result.alert)
         rig.pulse('alert', 1400)
         if (!openRef.current) setPeek(true)
@@ -364,6 +375,12 @@ function Stage({ request, ctx }) {
     run('memo/purge', { id: memo?.id ?? '' })
   }, [run])
 
+  const onGoalCheck = useCallback((id, checks, value) => run('goal/check', { id, checks, ...(Number.isFinite(value) ? { value } : {}) }, () => showToast('进度记上了')), [run, showToast])
+  const onGoalTodo = useCallback((id, text) => run('goal/todo', { id, text }, () => showToast('存成待办了，做完勾掉就算进度')), [run, showToast])
+  const onGoalStatus = useCallback((id, to) => run('goal/status', { id, to }), [run])
+  const onSetupDone = useCallback((choice) => run('setup/seen', { bot: choice === 'connect' ? 'want' : '' }), [run])
+  const onSetupDecline = useCallback(() => run('setup/seen', { bot: 'declined' }), [run])
+
   const onAct = useCallback(action => {
     if (action?.kind === 'move-today') run('memo/bulk-due', { ids: action.ids, text: '今天 18:00' })
   }, [run])
@@ -548,6 +565,15 @@ function Stage({ request, ctx }) {
                   search={search}
                   setSearch={setSearch}
                   onSettings={() => setSettings(true)}
+                  onGoalCheck={onGoalCheck}
+                  onGoalTodo={onGoalTodo}
+                  onGoalStatus={onGoalStatus}
+                  onSetupDone={onSetupDone}
+                  onSetupDecline={onSetupDecline}
+                  api={request}
+                  onChanged={() => request({ op: 'bootstrap' }).then(setData).catch(() => {})}
+                  startView={startView}
+                  onStartViewUsed={() => setStartView('')}
                 />
               ) : (
                 <div className="mp-panel mp-loading"><span className="mp-typing"><i /><i /><i /></span></div>
@@ -564,9 +590,11 @@ function Stage({ request, ctx }) {
               onAlertDone={alertDone}
               onAlertSnooze={alertSnooze}
               onAlertDismiss={alertDismiss}
+              moment={moment}
               onEnter={() => setPeek(true)}
-              onLeave={() => { if (!alert) setPeek(false) }}
-              onOpen={() => { setPeek(false); openPanel() }}
+              onLeave={() => { if (!alert && !moment) setPeek(false) }}
+              onOpen={() => { setPeek(false); if (moment) { setStartView('goals'); request({ op: 'moment/ack', id: moment.id }).catch(() => {}) } setMoment(null); openPanel() }}
+              onMomentLater={() => { if (moment) request({ op: 'moment/ack', id: moment.id }).catch(() => {}); setMoment(null); setPeek(false); setSay('') }}
             />
           ) : null}
         </div>

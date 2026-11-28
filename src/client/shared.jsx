@@ -33,6 +33,10 @@ export function Icon({ name, size = 15, ...rest }) {
       return <svg {...common}><path d="m12.4 4.6 3 3L8 15H5v-3z" /></svg>
     case 'arrow':
       return <svg {...common}><path d="M7 4.8 12.2 10 7 15.2" /></svg>
+    case 'more':
+      return <svg {...common}><circle cx="5" cy="10" r="1" /><circle cx="10" cy="10" r="1" /><circle cx="15" cy="10" r="1" /></svg>
+    case 'target':
+      return <svg {...common}><circle cx="10" cy="10" r="6.5" /><circle cx="10" cy="10" r="3" /><path d="M10 3.5v2M10 14.5v2" /></svg>
     case 'link':
       return <svg {...common}><path d="M8.4 11.6a3 3 0 0 0 4.2 0l2.2-2.2a3 3 0 0 0-4.2-4.2l-1.1 1.1" /><path d="M11.6 8.4a3 3 0 0 0-4.2 0L5.2 10.6a3 3 0 0 0 4.2 4.2l1.1-1.1" /></svg>
     default:

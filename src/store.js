@@ -1,6 +1,8 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { homedir } from 'node:os'
+import { cleanGoal, GOAL_LIMITS } from './goals.js'
+import { cleanLoop, emptyLoop } from './loop.js'
 
 /**
  * Every byte the pet owns lives in one JSON file under the plugin's directory:
@@ -51,6 +53,11 @@ export function emptyState() {
       seenAt: 0,
     },
     chat: { sessionId: '', turns: 0, updatedAt: 0 },
+    goals: [],
+    setup: { seenAt: 0, bot: { status: 'unknown', botId: '', sessionId: '', name: '', connectedAt: 0 } },
+    suggestions: {},
+    rhythm: { morningAt: 0, eveningAt: 0, weeklyAt: 0, times: { morning: 9, evening: 21 } },
+    loop: emptyLoop(),
     updatedAt: 0,
   }
 }
@@ -97,7 +104,8 @@ export function cleanMemo(raw, now = Date.now()) {
     nudgedAt: Number.isFinite(raw.nudgedAt) ? Number(raw.nudgedAt) : 0,
     removedAt: Number.isFinite(raw.removedAt) ? Number(raw.removedAt) : null,
     color: ['ember', 'moss', 'sky', 'plum'].includes(raw.color) ? raw.color : null,
-    source: ['pet', 'tool', 'chat', 'quick'].includes(raw.source) ? raw.source : 'pet',
+    goalId: cleanString(raw.goalId, 64),
+    source: ['pet', 'tool', 'chat', 'quick', 'goal'].includes(raw.source) ? raw.source : 'pet',
     createdAt,
     updatedAt: Number.isFinite(raw.updatedAt) ? Number(raw.updatedAt) : createdAt,
   }
@@ -140,6 +148,37 @@ export function cleanState(raw) {
       updatedAt: Number.isFinite(raw.chat.updatedAt) ? Number(raw.chat.updatedAt) : 0,
     }
   }
+  const goalIds = new Set()
+  for (const item of Array.isArray(raw.goals) ? raw.goals : []) {
+    const goal = cleanGoal(item)
+    if (!goal || goalIds.has(goal.id)) continue
+    goalIds.add(goal.id)
+    state.goals.push(goal)
+    if (state.goals.length >= GOAL_LIMITS.goals) break
+  }
+  if (raw.setup && typeof raw.setup === 'object') {
+    const b = raw.setup.bot && typeof raw.setup.bot === 'object' ? raw.setup.bot : {}
+    state.setup = {
+      seenAt: Number.isFinite(raw.setup.seenAt) ? Number(raw.setup.seenAt) : 0,
+      bot: {
+        status: ['unknown', 'connected', 'declined', 'missing'].includes(b.status) ? b.status : 'unknown',
+        botId: cleanString(b.botId, 120), sessionId: cleanString(b.sessionId, 120), name: cleanString(b.name, 40),
+        connectedAt: Number.isFinite(b.connectedAt) ? Number(b.connectedAt) : 0,
+      },
+    }
+  }
+  // Today's suggestion per goal: { [goalId]: { at, items: [five-part suggestion] } }
+  if (raw.suggestions && typeof raw.suggestions === 'object') {
+    for (const [id, v] of Object.entries(raw.suggestions)) {
+      if (goalIds.has(id) && v && typeof v === 'object' && Array.isArray(v.items)) state.suggestions[id] = { at: Number(v.at) || 0, items: v.items.slice(0, 3) }
+    }
+  }
+  if (raw.rhythm && typeof raw.rhythm === 'object') {
+    const r = raw.rhythm, t = r.times && typeof r.times === 'object' ? r.times : {}
+    const hour = (v, d) => (Number.isInteger(v) && v >= 0 && v <= 23 ? v : d)
+    state.rhythm = { morningAt: Number(r.morningAt) || 0, eveningAt: Number(r.eveningAt) || 0, weeklyAt: Number(r.weeklyAt) || 0, times: { morning: hour(t.morning, 9), evening: hour(t.evening, 21) } }
+  }
+  state.loop = cleanLoop(raw.loop)
   state.updatedAt = Number.isFinite(raw.updatedAt) ? Number(raw.updatedAt) : 0
   return state
 }

@@ -11,6 +11,7 @@ import {
   STARTERS,
   formatDue,
 } from '../src/pet.js'
+import { applyProgress, checklistFor, cleanGoal, dayStart, goalStatus, nudgeFor } from '../src/goals.js'
 
 const HOUR = 3_600_000
 const DAY = 86_400_000
@@ -47,7 +48,21 @@ function seed() {
   ]
 }
 
-export function createMock({ empty = false, alert = false } = {}) {
+function seedGoals(now) {
+  const day = 86_400_000
+  const ip = cleanGoal({ id: 'g1', title: '个人 IP · 三个月 1 万粉', why: '按《个人 IP 方案》', status: 'active',
+    metric: { label: '粉丝', unit: '粉', target: 10000, start: 1000, current: 2140 },
+    cadence: [{ action: '发 1 条抖音口播', times: 5, per: 'week' }, { action: '回复 10 条评论', times: 1, per: 'day' }],
+    startAt: now - 18 * day, dueAt: now - 18 * day + 90 * day, origin: { projectTitle: '自媒体' }, lastProgressAt: now - day }, now)
+  applyProgress(ip, { kind: 'check', item: '发 1 条抖音口播' }, now - 2 * day)
+  applyProgress(ip, { kind: 'check', item: '发 1 条抖音口播' }, now - day)
+  const wx = cleanGoal({ id: 'g2', title: '公众号连载 · 每周 1 篇', status: 'active', cadence: [{ action: '写完 1 篇连载', times: 1, per: 'week' }],
+    startAt: now - 30 * day, origin: { projectTitle: '自媒体' }, lastProgressAt: now - 9 * day }, now)
+  return [ip, wx]
+}
+
+export function createMock({ empty = false, alert = false, goals = false, setup = false, nudge = false } = {}) {
+  let nudgeOnce = nudge
   let alertOnce = alert
   const state = {
     now: Date.now(),
@@ -57,7 +72,11 @@ export function createMock({ empty = false, alert = false } = {}) {
     directory: '~/.dsh/memo-pet',
     model: 'deepseek-flash',
     hasModel: true,
+    goals: goals ? seedGoals(Date.now()) : [],
+    sugg: goals ? { g1: { at: Date.now(), items: [{ what: '写「冷萃 3 个参数」口播', amount: '1 条 45 秒，晚 8 点发', why: '「参数型」在你账号收藏率 31%，是均值 2.4 倍', expect: '本周发布 3/5', doneWhen: '发出去并在勾选单里勾上' }] } } : {},
+    env: { brain: true, dsBot: true, desk: true, radar: true, seenAt: setup ? 0 : Date.now() },
   }
+  if (goals) state.memos.unshift({ id: 'm9', title: '写「冷萃 3 个参数」口播（1 条 45 秒，晚 8 点发）', goalId: 'g1', body: '', tags: [], done: false, pinned: false, dueAt: null, color: null, source: 'goal', createdAt: Date.now(), updatedAt: Date.now() })
 
   const snap = extra => {
     const now = Date.now()
@@ -72,6 +91,9 @@ export function createMock({ empty = false, alert = false } = {}) {
       suggestions: suggestionsFor(memos, now),
       lines: petLines(memos, now),
       starters: STARTERS,
+      goals: state.goals.map(g => ({ ...g, progress: goalStatus(g, now), checklist: checklistFor(g, state.memos, now), suggestions: (state.sugg[g.id]?.at ?? 0) >= dayStart(now) ? state.sugg[g.id].items : [], nudge: nudgeFor(g, now) })),
+      archived: [],
+      env: state.env,
       ...extra,
     }
   }
@@ -82,6 +104,14 @@ export function createMock({ empty = false, alert = false } = {}) {
     await new Promise(resolve => setTimeout(resolve, 90))
     const op = input?.op
     if (op === 'bootstrap') return snap()
+    if (op === 'alerts' && nudgeOnce) { nudgeOnce = false; return { alert: null, moment: { kind: 'nudge', goalId: 'g2', line: '「公众号连载 · 每周 1 篇」已经 9 天没动了。今天只要列第 3 篇的 5 个小标题，就算重新上路——你之前已经连续写完过 2 篇。' }, goals: snap().goals } }
+    if (op === 'setup/seen') { state.env.seenAt = Date.now(); return snap() }
+    if (op === 'goal/check') {
+      const g = state.goals.find(x => x.id === input.id)
+      for (const k of input.checks || []) { if (k.startsWith('c:')) applyProgress(g, { kind: 'check', item: k.slice(2) }); if (k.startsWith('m:')) { const m = state.memos.find(x => x.id === k.slice(2)); if (m) { m.done = true; m.doneAt = Date.now() } } }
+      if (Number.isFinite(input.value)) applyProgress(g, { kind: 'metric', value: input.value })
+      return snap()
+    }
     if (op === 'say') {
       const text = String(input.text ?? '').trim()
       if (!text) throw Object.assign(new Error('先说一句。'), { code: 'empty' })
